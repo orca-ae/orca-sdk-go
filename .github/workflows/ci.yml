@@ -1,3 +1,6 @@
+# Copyright The Orca Authors
+# SPDX-License-Identifier: Apache-2.0
+
 name: CI
 
 on:
@@ -12,6 +15,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   lint:
     name: Lint
@@ -20,15 +27,17 @@ jobs:
 
     steps:
       - name: Check out repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Set up Go
-        uses: actions/setup-go@v7
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
-          cache: true
+          cache: false
 
-      - name: Check E2E workflow security boundaries
+      - name: Check public CI permissions
         run: python3 -m unittest discover -s tests/workflows -v
 
       - name: Run lint
@@ -41,13 +50,15 @@ jobs:
 
     steps:
       - name: Check out repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Set up Go
-        uses: actions/setup-go@v7
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
-          cache: true
+          cache: false
 
       - name: Run tests
         run: ./scripts/test
@@ -68,13 +79,15 @@ jobs:
 
     steps:
       - name: Check out repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Set up Go
-        uses: actions/setup-go@v7
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
-          cache: true
+          cache: false
 
       - name: Regenerate api.md
         run: ./scripts/generate-api-docs
@@ -91,26 +104,21 @@ jobs:
     name: Detect breaking changes
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    permissions:
-      contents: read
-      pull-requests: read
     if: github.event_name == 'pull_request'
 
     steps:
-      # Full history so `git merge-base HEAD origin/main` can resolve the fork
-      # point; blob:none keeps the fetch cheap by deferring file contents until
-      # the worktree checkout asks for them.
+      # Fetch the base and PR history before checkout removes its credentials.
       - name: Check out repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           fetch-depth: 0
-          filter: blob:none
 
       - name: Set up Go
-        uses: actions/setup-go@v7
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
-          cache: true
+          cache: false
 
       # The script exits 1 for an incompatible change and 2 when it could not
       # run at all. Those need different reactions, so the outcome is captured
@@ -118,14 +126,11 @@ jobs:
       # a breaking change sends a reviewer looking for a break that is not there.
       - name: Compare exported API against the merge base
         id: compare
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
-          set -uo pipefail
-          # The PR's own base, not main. In a stacked pull request the base is
-          # the branch below, so this measures what THIS pull request changes
-          # rather than re-reporting every break already under review beneath it.
-          base_ref="${{ github.event.pull_request.base.ref }}"
-          git fetch --quiet --depth=200 origin "$base_ref"
-          base="$(git merge-base HEAD FETCH_HEAD)"
+          set -euo pipefail
+          base="$(git merge-base HEAD "$BASE_SHA")"
           # `|| status=$?` rather than a bare call: Actions runs this shell with
           # -e, which would kill the step on a non-zero exit before the code
           # could be captured - and the whole point is to react to it.
@@ -133,26 +138,21 @@ jobs:
           ./scripts/detect-breaking-changes "$base" || status=$?
           echo "status=$status" >> "$GITHUB_OUTPUT"
 
-      # Labels are read live rather than from the event payload, which is a
-      # snapshot taken when the run was queued: re-running after adding the
-      # label would otherwise still see the run without it.
+      # Read current public labels on reruns so a removed acknowledgement cannot
+      # be reused. A failed lookup must never approve an incompatible change.
       - name: Report the result
         env:
-          GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
+          STATUS: ${{ steps.compare.outputs.status }}
         run: |
-          set -uo pipefail
-          acknowledged=false
-          if gh pr view "$PR_NUMBER" --json labels --jq '.labels[].name' |
-              grep -qx 'breaking-change'; then
-            acknowledged=true
-          fi
-
-          case "${{ steps.compare.outputs.status }}" in
+          set -euo pipefail
+          case "$STATUS" in
             0)
               echo "::notice::No incompatible changes to the exported API."
               ;;
             1)
+              acknowledged="$(curl -fsSL "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER" |
+                jq 'any(.labels[]; .name == "breaking-change")')"
               if [ "$acknowledged" = "true" ]; then
                 echo "::notice::Exported API changed incompatibly; acknowledged by the breaking-change label."
                 exit 0

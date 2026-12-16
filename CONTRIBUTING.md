@@ -69,37 +69,12 @@ consumers against a change before releasing it — see "Maintainer checks" in
 
 Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/)
 — `feat:`, `fix:`, `chore:`, `test:`, `docs:`, with `!` or a `BREAKING CHANGE:`
-footer for incompatible changes. Release Please reads them to pick the next
-version and assemble the changelog, then a maintainer merges its release PR to
-publish the tag. Go modules are served from the tag, so there is no separate
-publish step.
-
-Never edit the version in `internal/version.go` or the README install line by
-hand — the release PR rewrites both. [`RELEASING.md`](RELEASING.md) has the full
-process, including how to cut a release candidate.
+footer for incompatible changes. See [RELEASING.md](RELEASING.md) for version
+markers, release candidates and downstream checks.
 
 ## CI configuration
 
-Workflows that talk to something outside this repository read what they need
-from secrets, which GitHub masks in the public run logs. That covers deployment
-endpoints as well as credentials. Uploaded artifacts are not masked, so
-these workflows upload none.
-
-The test workflows gate on those secrets — absent secrets skip the job rather
-than fail it, so a fork or a fresh clone stays green without pretending to have
-run anything. The cost is that an unconfigured job is easy to mistake for a
-passing one — a skipped job finishes in seconds, which is the tell.
-
-| Workflow | Needs | Absent |
-| --- | --- | --- |
-| `ci.yml` | nothing | — |
-| `release.yml` | `GITHUB_TOKEN` (automatic) | — |
-| `claude.yml`, `claude-code-review.yml` | `CLAUDE_CODE_OAUTH_TOKEN` (organization) | job fails — no gate |
-| `e2e-managed-agents.yml` | `SNBOT_GITHUB_TOKEN`, an organization token that can read the engine source | job skips |
-| `integration.yml` | `ORCA_TEST_API_KEY` and `ORCA_TEST_BASE_URL` | job skips |
-
-Organization secrets arrive automatically; the rest are repository secrets a
-maintainer sets under **Settings → Secrets and variables → Actions**. The
-integration gate needs both of its secrets or neither: one without the other
-fails, because a credential is only meaningful for the deployment that issued
-it.
+Pull requests run lint, tests, API documentation checks and an exported API
+comparison. Pushes to `main` also run lint, tests and the documentation check.
+These jobs have read-only repository access. Run live integration tests and
+[full-stack tests](tests/e2e/README.md) separately on a trusted deployment.
