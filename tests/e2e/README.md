@@ -46,10 +46,8 @@ covered by mocked tests.
 
 Needs `kind`, `kubectl`, `helm`, `yq`, and read access to the engine source
 revision the images were built from, which carries the Helm chart.
-`dependencies.env` pins the paired backend release; the workflow
-resolves the pinned tags to immutable digests and verifies that the registry and
-harness images came from the same commit, because a mismatched pair fails in
-ways that look like SDK bugs. Their shared OCI source revision selects the
+`dependencies.env` pins the paired backend release. Resolve the tags to immutable
+digests and verify that both images came from the same commit. Their shared OCI source revision selects the
 matching Helm chart and deterministic fixture.
 
 ```bash
@@ -60,19 +58,5 @@ tests/e2e/run-managed-agents-direct.sh
 
 ## In CI
 
-`.github/workflows/e2e-managed-agents.yml` runs only on pushes to `main`,
-nightly on the default branch (which must remain `main`), and manual dispatches
-selecting `main`. Both credential-bearing jobs reject every other event/ref.
-The SDK checkout uses the triggering immutable `github.sha`, not a moving branch
-or a PR ref, and uses a fresh hosted runner without the Go dependency cache.
-It skips full-stack E2E if `SNBOT_GITHUB_TOKEN` is not configured.
-
-Pull requests retain ordinary CI lint, unit/mock tests, and compilation/vet of
-the `e2e`-tagged suite in `scripts/lint`, but no longer run this private-source
-full-stack test before merge. The same stack is still tested on `main` and on
-the nightly schedule. No private source artifacts are transferred to PR jobs.
-
-Repository administration and access configuration are managed separately from this workflow.
-The full-stack suite uses the configured source and image access settings.
-
-The workflow uploads no artifacts, because GitHub does not mask those.
+Pull requests compile the E2E suite with `go vet -tags e2e ./...`. Run live tests
+separately on a trusted deployment. Keep credentials and deployment logs private.
