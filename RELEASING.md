@@ -1,17 +1,33 @@
 # Releasing
 
-Creating a version tag publishes the Go module. Maintainers coordinate tagging
-separately from CI. Before tagging a reviewed commit on `main`, check the version
-markers, changelog and downstream builds. Keep existing tags immutable, even if
-a release needs a correction. Publish the fix in a new version.
+The Go module has nothing to build: an annotated `vX.Y.Z` tag on `main` is the release, and
+`proxy.golang.org` serves it from there. Only the `orca-team` maintainers and org admins can create
+tags (the `restrict-release-tag-creation` ruleset), and tags can't be moved or deleted. Keep existing
+tags immutable, even if a release needs a correction: publish the fix in a new version.
 
-## Never edit the version by hand
+## Cutting a release
 
-`internal/version.go` and the README install line are listed in `extra-files` in
-`release-please-config.json` and are rewritten by the release pull request. Editing either by
-hand puts them out of step with the tag, and the constant is not decorative: it is sent as
-`X-Orca-Client` on every request, so a wrong value misreports the client version in the
-deployment's logs.
+Tagging alone changes no file, so the version markers move first, in a reviewed pull request:
+
+1. Open a pull request titled `chore(release): vX.Y.Z` that sets the version in
+   `internal/version.go` (the `x-release-please-version` line) and in the README install line
+   (between the `x-release-please` markers), moves the `## Unreleased` entries in `CHANGELOG.md`
+   under `## [X.Y.Z]`, and bumps `.release-please-manifest.json`. Run the maintainer checks below.
+2. Merge it. On the merge commit on `main`, with CI green:
+
+   ```sh
+   git tag -a vX.Y.Z -m "vX.Y.Z" <merge-commit-sha>
+   git push origin vX.Y.Z
+   gh release create vX.Y.Z --verify-tag --notes-from-tag
+   ```
+
+3. Check `go list -m github.com/orca-ae/orca-sdk-go@vX.Y.Z` resolves through the proxy.
+
+## Never edit the version outside a release pull request
+
+`internal/version.go` and the README install line must match the tag. The constant is not
+decorative: it is sent as `X-Orca-Client` on every request, so a wrong value misreports the client
+version in the deployment's logs. Change them only in the release pull request above.
 
 Both carry markers that make them findable:
 
